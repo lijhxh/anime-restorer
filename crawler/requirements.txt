@@ -1,0 +1,7 @@
+requests==2.34.2
+selenium==4.50.0
+beautifulsoup4==4.15.0
+# Historical image-analysis modules; kept importable, not run automatically.
+numpy==2.2.6
+scipy==1.15.3
+Pillow==11.2.1

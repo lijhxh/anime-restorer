@@ -1,0 +1,42 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+(async()=>{
+ const browser=await chromium.launch({channel:'msedge',headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:1440,height:1000}});
+  const ids=['a'.repeat(32),'b'.repeat(32)];
+  const rows=ids.map((id,i)=>({id,path:`D:/tests/part${i}.mp4`,name:`片段 ${i+1}.mp4`,kind:'video',width:1920,height:1080,duration:5,fps:'24',warnings:[],fingerprint:{size:1}}));
+  let offline=false,missing=false;
+  await page.route('**/api/bootstrap',r=>r.fulfill({json:{token:'test',capabilities:{output_names:true,concat:true,media_restore:true},output_dir:'D:/outputs',environment:{ready:true,gpu:'Test GPU',note:'',encoder:'libx264'}}}));
+  await page.route('**/api/tasks',r=>r.fulfill({json:[]}));
+  await page.route('**/api/media/restore',r=>r.fulfill(offline?{status:503,json:{detail:'测试暂时断线'}}:{json:{media:missing?rows.slice(0,1):rows,errors:missing?[{media_id:ids[1],message:'文件不存在'}]:[]}}));
+  await page.route('**/api/media/*/thumbnail',r=>r.fulfill({status:204}));
+  await page.addInitScript(ids=>{if(localStorage.getItem('anime-restorer:concat-draft')===null)localStorage.setItem('anime-restorer:concat-draft',JSON.stringify(ids.map(id=>'media:'+id)));},ids);
+  await page.goto('http://127.0.0.1:8766');
+  await page.waitForFunction(()=>document.querySelectorAll('.concat-item').length===2);
+  assert.equal(await page.locator('.source-card').count(),2);
+  await page.locator('[data-move="up"][data-i="1"]').click();
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelectorAll('.concat-item').length===2);
+  assert.equal(await page.locator('.concat-item strong').first().textContent(),'片段 2.mp4');
+  offline=true;
+  await page.reload();
+  await page.waitForFunction(()=>document.getElementById('readyBadge').textContent==='连接失败');
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('anime-restorer:concat-draft'))),ids.slice().reverse().map(id=>'media:'+id));
+  offline=false;
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelectorAll('.concat-item').length===2);
+  missing=true;
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelectorAll('.concat-item').length===1);
+  assert.equal(await page.locator('.concat-item strong').first().textContent(),'片段 1.mp4');
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('anime-restorer:concat-draft'))),['media:'+ids[0]]);
+  await page.locator('#clearSources').click();
+  assert.equal(await page.locator('.concat-item').count(),0);
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('anime-restorer:concat-draft'))),[]);
+  const report={passed:true,checks:['refresh restores imported media and order','temporary network failure preserves draft','missing files removed after server confirmation','empty source pool clears draft']};
+  fs.writeFileSync('test-results/concat-refresh-ui.json',JSON.stringify(report,null,2));
+  console.log(JSON.stringify(report));
+ }finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

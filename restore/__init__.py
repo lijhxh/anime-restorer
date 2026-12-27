@@ -1,0 +1,1 @@
+"""Local anime restoration application."""
